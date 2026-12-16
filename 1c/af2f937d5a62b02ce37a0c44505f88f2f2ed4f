@@ -1,0 +1,58 @@
+app/Package.swift
+  s_4022edecb2e213::t_c5cdaa63a9ea88 3-4
+  s_4022edecb2e213::t_d2bc6d51409355 1,8,35-36,39-50,53,63,84-87
+docs/install.sh
+  s_4022edecb2e213::t_84791867cbdf6c 128
+  s_4022edecb2e213::t_87f7e1de73454b 6,99,119-127,129-131
+tests/test_mss_capture.py
+  s_4022edecb2e213::t_c5cdaa63a9ea88 3,12,35-45
+README.md
+  s_4022edecb2e213::t_c5cdaa63a9ea88 25,43,211
+src/freefall/capture/backends.py
+  s_4022edecb2e213::t_32c3894daf0225 156
+  s_4022edecb2e213::t_373b97acb4be6a 55,157
+app/Resources/FixtureApp-Info.plist
+  s_4022edecb2e213::t_6ef4929553fdf8 22
+app/Resources/Freefall-Info.plist
+  s_4022edecb2e213::t_a06643a0f30d17 28
+app/Sources/FreefallApp/OnboardingView.swift
+  s_4022edecb2e213::t_ffa9483e65c0b5 83,577-584
+app/Sources/FreefallApp/SettingsView.swift
+  s_4022edecb2e213::t_8ded1543459361 215,392
+app/Sources/FreefallApp/main.swift
+  s_4022edecb2e213::t_7d489f7cdc6bef 427-428
+app/Sources/FreefallClient/ClientSession.swift
+  s_4022edecb2e213::t_efba29b04e0d79 1145,1147-1149
+app/Sources/FreefallClient/UI/Theme.swift
+  s_4022edecb2e213::t_e283a0d525a307 105,107-109
+app/Sources/FreefallCore/OpenTarget.swift
+  s_4022edecb2e213::t_b22de9da9e42ec 30,45-52
+app/Sources/FreefallCore/UpdateInstall.swift
+  s_4022edecb2e213::t_2be4ffc96b81a4 4-18,40,117
+app/Sources/freefall-client/DrawShotsCommand.swift
+  s_4022edecb2e213::t_8c20edcbe241b7 110,115-118,120-122
+app/Sources/freefall-client/main.swift
+  s_4022edecb2e213::t_a09ace0fe87abd 129-133
+scripts/build_dmg.sh
+  s_4022edecb2e213::t_41aebf276757e9 3,9
+scripts/install.sh
+  s_4022edecb2e213::t_6f245a9f206fd5 9,36
+tests/test_install_script.py
+  s_4022edecb2e213::t_a1bca1e197dd26 65,72-75,166-179
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1caf2f937d5a62b02ce37a0c44505f88f2f2ed4f",
+  "prompts": {},
+  "sessions": {
+    "s_4022edecb2e213": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27cc4-8132-7781-8d1c-da1079dbce52",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "helloqian12138 <johnhello12138@163.com>"
+    }
+  }
+}
