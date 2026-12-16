@@ -39,6 +39,19 @@ public enum BrainLaunch {
         return requested
     }
 
+    public static let customResponses = "Custom Responses API"
+    public static let customResponsesKey = "FREEFALL_CUSTOM_RESPONSES_API_KEY"
+
+    public static func customResponsesEndpoint(_ value: String) -> URL? {
+        let raw = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !raw.contains(where: { $0.isWhitespace || $0 == "\\" }),
+              let c = URLComponents(string: raw), c.scheme == "https",
+              let host = c.host, !host.isEmpty, c.user == nil, c.password == nil,
+              c.query == nil, c.fragment == nil, c.path.split(separator: "/").last != "responses",
+              c.port.map({ (1...65535).contains($0) }) ?? true else { return nil }
+        return c.url
+    }
+
     public static let providers: [Provider] = [
         Provider(name: "OpenRouter", vendor: "openrouter", keyAccount: "OPENROUTER_API_KEY",
                  defaultModel: "google/gemini-3.1-flash-lite", keyHint: "One key for many models: openrouter.ai/keys"),
@@ -54,6 +67,8 @@ public enum BrainLaunch {
                  defaultModel: "qwen2.5vl:7b", keyHint: "Runs on this Mac with Ollama, no key needed"),
         Provider(name: ChatGPTPlan.providerName, vendor: "chatgpt", keyAccount: nil,
                  defaultModel: "default", keyHint: "Uses your own Codex CLI (codex login), no API key"),
+        Provider(name: customResponses, vendor: "custom-responses", keyAccount: customResponsesKey,
+                 defaultModel: "", keyHint: "Use a key issued by your Responses API provider"),
         Provider(name: "Demo", vendor: "fake", keyAccount: nil,
                  defaultModel: "demo", keyHint: "A scripted model for a first look: no key, no network"),
     ]

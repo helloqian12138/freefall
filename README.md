@@ -101,7 +101,7 @@ flowchart LR
   </picture>
 </p>
 
-- **Native macOS app.** A menu-bar app with push to talk (hold the talk shortcut, ⌃Space by default), an on-screen companion that shows where it is about to act, and four input modes: Dry-run, Background (works inside another app while your pointer stays put), Drive, and Guide (explains, points and draws, never acts). See [The macOS app](#the-macos-app).
+- **Native macOS app.** A menu-bar app with a companion at the top of the screen, optional hands-free voice input, and four input modes: Dry-run, Background (works inside another app while your pointer stays put), Drive, and Guide (explains, points and draws, never acts). See [The macOS app](#the-macos-app).
 - **Spoken replies, off by default.** Answers are written on screen. Turn on Speak replies (Settings > Voice) and every reply is spoken as it arrives, on your Mac with no key and no network. An OpenAI voice is optional. The talk shortcut (⌃Space by default) or Esc stops it at once.
 - **Any model.** One `vendor:model` string picks the planner: OpenAI, Anthropic, Gemini, OpenRouter, Ollama, LM Studio, vLLM or any OpenAI-compatible server. Or your ChatGPT plan, with no API key, through the Codex CLI you already signed in with. No vendor SDKs; every adapter is a thin HTTP client.
 - **Continuous screen.** ScreenCaptureKit capture that only sends changed frames, downscaled and timestamped. Retina and multi-display aware. Hide any app from capture with `--exclude-app <bundle id>`.
@@ -217,6 +217,8 @@ make app-debug                       # same with a faster debug build
 
 Every ad-hoc build has a new signature, and macOS ties Screen Recording, Accessibility, Input Monitoring and Microphone to it, so after a rebuild those permissions quietly stop working (System Settings still shows them on, for the old build). If you rebuild often, use `make app-stable`: it creates a self-signed signing identity in its own keychain on the first run (`app/scripts/local-identity.sh`) and signs every later build with it, so the permissions you grant once are kept. The identity stays on your Mac and is not a Developer ID. Switching an existing install from ad-hoc to `make app-stable` needs one last round of granting.
 
+For a local DMG that includes the brain, run `FREEFALL_LOCAL_SIGN=1 scripts/build_dmg.sh --check`. That build uses the same local identity. Keep using it for updates installed on this Mac.
+
 When nothing answers at the brain URL (`ws://127.0.0.1:8765/v1/session` by default), the app starts the brain from this folder's `.venv` (or with `uv run`) using the model you picked, and stops it when you quit. The key you paste in onboarding or Settings is stored in your login Keychain and handed only to that brain process, as its environment: never over the network, never to files or logs. Saving a key or picking another model restarts that brain, so a pasted key works right away. If something is missing, the popover says what to run. The brain's log is `~/Library/Logs/Freefall/brain.log`.
 
 To run the brain yourself (another port, a remote machine, your own keys from the environment), start it first and the app uses it as is, or turn off "Start the brain automatically" in Settings. Keys saved in the app are not sent to a brain you started; export them before `freefall serve`:
@@ -225,11 +227,11 @@ To run the brain yourself (another port, a remote machine, your own keys from th
 freefall serve --provider openrouter:anthropic/claude-haiku-5.5 --decider openai:gpt-6-luna
 ```
 
-**Talk: hold ⌃Space** (Control and Space) from any app, and let go when you are done. The default is ⌃⇧Space (Control+Shift+Space) on a Mac with more than one keyboard layout, because macOS switches the input source on ⌃Space there. Or type in the popover. The shortcut is shown on the last onboarding screen, under the popover's ask field and in Settings > Shortcuts. Before you have a model key, try an instant command such as "scroll down" from the onboarding dry run.
+**Type or talk.** Click the companion at the top of the main display to type a request. Choose a local speech model under **Settings > Voice**, then select **Enable mic** on the companion. Freefall submits your transcript after a pause and shows the transcript and task status under the avatar. Press the microphone shortcut once to mute or unmute. The default is ⌃Space, or ⌃⇧Space on a Mac where ⌃Space switches input sources. The Stop button ends the task so you can give another request. Esc twice stops the task and mutes hands-free input.
 
-Change the on-screen companion's shape and color under **Settings > General > Pointer icon**. The preview updates as you choose, and **Reset to Default** restores the orange drop.
+Change the avatar's shape and color under **Settings > General > Companion avatar**. **Reset to Default** restores the orange drop.
 
-If short push-to-talk clips are transcribed in the wrong language, add an ISO 639-1 language code (such as `fr` for French or `zh` for Chinese) at the top level of the brain's `~/.config/freefall/config.toml`:
+If short voice requests are transcribed in the wrong language, add an ISO 639-1 language code (such as `fr` for French or `zh` for Chinese) at the top level of the brain's `~/.config/freefall/config.toml`:
 
 ```toml
 stt_language = "fr"
@@ -245,7 +247,7 @@ The on-device Canary model uses this setting for English (`en`), French (`fr`), 
 |---|---|
 | Screen Recording | frames for the model |
 | Accessibility | pressing buttons, focusing fields and inserting text; posting input; noticing when you touch the mouse or keyboard |
-| Microphone | push to talk, open only while the talk shortcut (⌃Space by default) is held |
+| Microphone | hands-free input while the microphone is enabled, or streaming when Live is enabled |
 | Input Monitoring | only if macOS refuses the listen-only input tap without it |
 
 If screen capture cannot start, the overlay says why. Check Screen Recording for Freefall under System Settings > Privacy & Security; after granting it, quit and reopen Freefall, since macOS applies the permission only to a new launch. In Private mode, select an app and keep its window visible on the current desktop, then reconnect. Private mode never falls back to sharing your whole display.
@@ -260,7 +262,7 @@ If screen capture cannot start, the overlay says why. Check Screen Recording for
 |---|---|---|---|
 | Dry-run | Plans the input and shows the companion at the target. Posts nothing. | untouched | the current command stops |
 | Background (app default) | Acts in the app it is working on through Accessibility (press, focus, insert text), else sends input to that app only. Another app can stay in front. | never moves | nothing: keep working in other apps |
-| Drive | Uses the real mouse and keyboard, like a person. Needs "Allow Drive mode" in Settings. | moves | you take over: the command stops and held keys and buttons are released |
+| Drive | Acts only through the system mouse and keyboard, including opening apps and websites. Needs "Allow Drive mode" in Settings. | moves | you take over: the command stops and held keys and buttons are released |
 | Guide | Answers "how do I...?" out loud, then flies the companion to the right spot with a label and can circle, highlight or draw an arrow. Never clicks or types: the app refuses every acting command in this mode. | never moves | nothing: you are meant to follow along |
 
 In Drive and Dry-run, moving the mouse or typing can interrupt a request while the model is still planning. Use the confirmation prompt normally when Freefall asks for approval.
@@ -420,7 +422,7 @@ circle X Y R        arrow X1 Y1 X2 Y2   highlight X Y W H    clear   (ink on the
 | press cmd+t, press return | `press ...` |
 | click, double click, right click | at the pointer when you release the talk shortcut (⌃Space by default) |
 | type hello, type "see you at 5, ok" | `type "..."` (quote text that reads like a task) |
-| open Safari, open the Downloads folder | `open "..."`: Background opens without taking focus, Drive brings it forward, Dry-run only checks the name |
+| open Safari, open the Downloads folder | Background opens without taking focus; Drive uses the visible UI or keyboard shortcuts; Dry-run only checks the name |
 | open example.com, open github.com/trending | The Mac app adds `https://` to a bare domain and opens it in the default browser. Private mode requires the shared browser. |
 | open mailto:hello@example.com?subject=Hello%20there | Start a draft in the default mail app. Only `subject` and `body` are supported. Private mode refuses mail drafts. |
 | again, a little more | repeats the last scroll (or half of it) within 15 seconds |

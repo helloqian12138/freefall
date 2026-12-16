@@ -148,6 +148,13 @@ public final class VoicePlayer {
     let node = AVAudioPlayerNode()
     let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 24_000, channels: 1, interleaved: false)!
     var started = false
+    private let playbackLock = NSLock()
+    private var queuedUntil: TimeInterval = 0
+    var hasQueuedAudio: Bool {
+        playbackLock.lock()
+        defer { playbackLock.unlock() }
+        return queuedUntil > ProcessInfo.processInfo.systemUptime
+    }
     public var onLevel: ((Double) -> Void)?
 
     public init() {}
@@ -168,20 +175,31 @@ public final class VoicePlayer {
             node.play()
             started = true
         }
+        playbackLock.lock()
+        queuedUntil = max(queuedUntil, ProcessInfo.processInfo.systemUptime) + Double(n) / format.sampleRate
+        playbackLock.unlock()
         node.scheduleBuffer(buf)
     }
 
     /// Barge-in: drop whatever is still queued.
     public func flush() {
+        clearQueuedAudio()
         guard started else { return }
         node.stop()
         node.play()
     }
 
     public func stop() {
+        clearQueuedAudio()
         guard started else { return }
         node.stop()
         engine.stop()
         started = false
+    }
+
+    private func clearQueuedAudio() {
+        playbackLock.lock()
+        queuedUntil = 0
+        playbackLock.unlock()
     }
 }

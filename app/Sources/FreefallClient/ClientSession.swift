@@ -84,6 +84,9 @@ public struct SessionEvents {
     public var task: (TaskUpdated) -> Void = { _ in }
     public var clock: (ClockReport) -> Void = { _ in }
     public var say: (String) -> Void = { _ in }
+    public var audioTranscript: (String) -> Void = { _ in }
+    /// True for the Stop button, false for an emergency stop.
+    public var stoppedByUser: (Bool) -> Void = { _ in }
     public var error: (ErrorEvent) -> Void = { _ in }
     public var commandDone: (WireCommand, ExecOutcome) -> Void = { _, _ in }
     public var safety: (SafetyEvent, Bool) -> Void = { _, _ in }  // (event, finished)
@@ -117,6 +120,7 @@ public final class ClientSession {
     public private(set) var stopped = false
     private var planning = false
     private var takeoverPending = false
+    private var readyAfterStop = false
     var acceptsTakeover: Bool {
         config.interruptsOnInput && !takeoverPending && !stopped &&
             (planning || busy || !executor.held.isEmpty)
@@ -210,6 +214,9 @@ public final class ClientSession {
 
     /// Silence now (talk shortcut, Esc). Queued lines are dropped too.
     public func stopSpeaking() { speaker?.stop() }
+    public var canHearHandsFree: Bool {
+        !stopped && !takeoverPending && !planning && !busy && !(speaker?.isSpeaking ?? false)
+    }
 
     /// One Esc: stop talking and wipe the drawings (the brain hears it).
     /// Esc twice still stops everything.
@@ -266,7 +273,7 @@ public final class ClientSession {
             events.log("input tap off for this session")
         }
         connection.connect()
-        overlay?.model.onStop = { [weak self] in self?.userStop() }
+        overlay?.model.onStop = { [weak self] in self?.userStop(continueListening: true) }
         overlay?.model.onConfirm = { [weak self] id, ok in
             self?.send(EventType.confirmReply, ConfirmReply(confirmID: id, approved: ok))
         }
@@ -670,7 +677,19 @@ public final class ClientSession {
                     takeoverPending = false
                     halt(nack: nil)
                 }
-                overlay?.model.setLabel(l.label, detail: l.detail)
+                if l.label == "Paused", readyAfterStop {
+                    readyAfterStop = false
+                    resumeInput()
+                    overlay?.model.set(state: .idle)
+                } else if l.label == "Listening", overlay?.docked == true, live == nil {
+                    // The brain is ready for a new request. Keep the terminal
+                    // badge briefly, then let the dock show the actual mic state.
+                    if overlay?.model.state != .done && overlay?.model.state != .error {
+                        overlay?.model.set(state: .idle)
+                    }
+                } else {
+                    overlay?.model.setLabel(l.label, detail: l.detail)
+                }
                 events.label(l)
             }
         case EventType.commands:
@@ -695,6 +714,11 @@ public final class ClientSession {
             if let i = try? env.payload(InkDraw.self) { ink(i) }
         case EventType.say:
             if let s = try? env.payload(SayEvent.self) { say(s.text) }
+        case EventType.audioTranscript:
+            if let s = try? env.payload(SayEvent.self) {
+                overlay?.model.transcript(s.text)
+                events.audioTranscript(s.text)
+            }
         case EventType.taskUpdated:
             if let t = try? env.payload(TaskUpdated.self) {
                 if t.state == "done", overlay?.model.state != .error { overlay?.model.set(state: .done) }
@@ -1071,6 +1095,14 @@ public final class ClientSession {
         busy = !queue.isEmpty
         lastRanCmd = cmd.cmd_id
         send(EventType.commandResults, CommandResults(results: [commandResult(cmd, out)]))
+        if out.error == PostError.noPostAccess.description {
+            let message = "Turn on Accessibility for Freefall"
+            overlay?.model.showError(message)
+            events.error(ErrorEvent(code: "input_permission", message: message))
+        } else if let o = overlay, o.docked, out.ok, out.via == "hid-events",
+                  let point = out.cursor, out.planned.contains(where: { $0.kind == .mouseDown }) {
+            o.model.clickRipple(at: point)
+        }
         // The local note may name another app: log and show it, never send it.
         // While the model may see Freefall the pill can land in a frame, so
         // it then shows the error without the name.
@@ -1091,14 +1123,15 @@ public final class ClientSession {
         case .ignore: return
         case .interrupt: halt(nack: .userInput)
         case .killAll:
-            halt(nack: .escape)
-            stopped = true
+            userStop()
             overlay?.model.set(state: .paused, text: "Stopped")
         }
     }
 
-    public func userStop() {
+    public func userStop(continueListening: Bool = false) {
+        readyAfterStop = continueListening
         stopped = true
+        events.stoppedByUser(continueListening)
         halt(nack: .escape)
     }
 

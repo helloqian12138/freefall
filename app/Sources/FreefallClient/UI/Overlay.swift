@@ -46,6 +46,8 @@ struct OverlayRootView: View {
     /// Quartz origin of this screen (global points, top-left).
     let origin: CGPoint
     let size: CGSize
+    var docked = false
+    var topInset: CGFloat?
 
     func local(_ p: CGPoint) -> CGPoint { CGPoint(x: p.x - origin.x, y: p.y - origin.y) }
 
@@ -61,7 +63,7 @@ struct OverlayRootView: View {
         ZStack(alignment: .topLeading) {
             Color.clear
             if !model.ink.isEmpty { InkLayer(inks: model.ink, origin: origin, time: pose.time) }
-            if !pose.trail.isEmpty && !Theme.Motion.reduce {
+            if !docked && !pose.trail.isEmpty && !Theme.Motion.reduce {
                 Canvas { ctx, _ in
                     for d in pose.trail {
                         let p = local(d.point)
@@ -80,7 +82,14 @@ struct OverlayRootView: View {
                     .position(local(r.point))
                     .allowsHitTesting(false)
             }
-            if model.visible && onThisScreen {
+            if docked, let topInset, model.visible || model.confirm != nil || model.microphoneOpen {
+                TopCompanion(model: model, width: max(240, min(400, size.width - 24)))
+                    .background(GeometryReader { g in
+                        Color.clear.preference(key: PillFrameKey.self, value: g.frame(in: .named("overlay")))
+                    })
+                    .padding(.top, topInset)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            } else if !docked && model.visible && onThisScreen {
                 BuddyView(state: model.state, micLevel: model.micLevel, time: pose.time, breath: pose.breath,
                           burst: model.burstStart.map { pose.time - $0 }, appearance: appearance)
                     .scaleEffect(pose.scale, anchor: appearance.icon.animationAnchor)
@@ -109,9 +118,87 @@ struct OverlayRootView: View {
         .coordinateSpace(name: "overlay")
         .frame(width: size.width, height: size.height)
         .onPreferenceChange(PillFrameKey.self) { r in
+            guard !docked || topInset != nil else { return }
             model.pillRect = r.isNull ? nil : r.offsetBy(dx: origin.x, dy: origin.y)
         }
-        .accessibilityHidden(model.confirm == nil)
+        .accessibilityHidden(docked ? topInset == nil : model.confirm == nil)
+    }
+}
+
+struct TopCompanion: View {
+    @ObservedObject var model: BuddyModel
+    let width: CGFloat
+
+    private var cardWidth: CGFloat {
+        model.confirm != nil || !model.lastTranscript.isEmpty || model.bubble?.style == .say ? min(360, width) : 216
+    }
+
+    private var idleStatus: String {
+        if model.recognizingSpeech { return "Transcribing…" }
+        if model.hearingSpeech { return "Listening…" }
+        return model.microphoneOpen ? "Listening for speech" : "Microphone off"
+    }
+
+    var body: some View {
+        VStack(spacing: 8) {
+            Button { model.onCompose?() } label: {
+                BuddyView(state: model.state, appearance: model.appearance)
+                    .frame(width: 36, height: 32)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Type a request")
+            .help("Type a request")
+
+            if model.confirm != nil || (!model.recognizingSpeech && !model.hearingSpeech
+                && model.state != .idle && !model.labelText.isEmpty) {
+                PillContent(model: model, time: model.pose.time)
+            } else {
+                Text(idleStatus)
+                    .font(Theme.Typography.label)
+                    .foregroundStyle(Theme.Palette.ink2)
+            }
+
+            if !model.lastTranscript.isEmpty {
+                Text(model.lastTranscript)
+                    .font(Theme.Typography.body)
+                    .foregroundStyle(Theme.Palette.ink)
+                    .lineLimit(3)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: cardWidth - 28)
+                    .accessibilityLabel("You said: \(model.lastTranscript)")
+            }
+            if let bubble = model.bubble, bubble.style == .say {
+                Text(bubble.text)
+                    .font(Theme.Typography.callout)
+                    .foregroundStyle(Theme.Palette.ink2)
+                    .lineLimit(3)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: cardWidth - 28)
+            }
+
+            HStack(spacing: 10) {
+                Button { model.onCompose?() } label: {
+                    control("Type", icon: "keyboard")
+                }
+                Button { model.onToggleMicrophone?() } label: {
+                    control(model.microphoneOpen ? "Mute" : "Enable mic", icon: model.microphoneOpen ? "mic.slash" : "mic")
+                }
+            }
+            .font(Theme.Typography.callout)
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 9)
+        .frame(width: cardWidth)
+        .floatingSurface(RoundedRectangle(cornerRadius: 18), material: .regular)
+    }
+
+    private func control(_ title: String, icon: String) -> some View {
+        Label(title, systemImage: icon)
+            .foregroundStyle(Theme.Palette.ink)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 4)
+            .background(Capsule().fill(Theme.Palette.hairline))
     }
 }
 
@@ -210,6 +297,7 @@ public final class OverlayController {
     public let model: BuddyModel
     /// The drawing layer: shapes, ink and the answer card (DrawOverlay.swift).
     public let drawing = DrawOverlayController()
+    public var docked = false
     var panels: [OverlayPanel] = []
     var timer: Timer?
     var observer: NSObjectProtocol?
@@ -265,7 +353,10 @@ public final class OverlayController {
             let id = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value ?? CGMainDisplayID()
             let p = OverlayPanel(screen: screen, displayID: id)
             let b = CGDisplayBounds(id)
-            let host = NSHostingView(rootView: OverlayRootView(model: model, origin: b.origin, size: b.size))
+            let topInset = docked && id == CGMainDisplayID()
+                ? max(0, screen.frame.maxY - screen.visibleFrame.maxY) + 6 : nil
+            let host = NSHostingView(rootView: OverlayRootView(model: model, origin: b.origin, size: b.size,
+                                                                docked: docked, topInset: topInset))
             p.contentView = host
             p.orderFrontRegardless()
             OwnWindows.set(p.windowNumber, ignoresMouseEvents: p.ignoresMouseEvents)

@@ -47,6 +47,8 @@ def _config_from_args(args) -> Config:
         "pointer": getattr(args, "pointer", None),
     }
     cfg = load_config(getattr(args, "config", None), overrides)
+    if (endpoint := getattr(args, "custom_responses_url", None)) is not None:
+        cfg.custom_responses_url = endpoint
     from .audio.stt import normalize_language
 
     try:
@@ -269,6 +271,7 @@ def _local_up(local: list[tuple[str, str]]) -> set[str]:
 
 KEY_ENV_FOR = {
     "openai": "OPENAI_API_KEY",
+    "custom-responses": "FREEFALL_CUSTOM_RESPONSES_API_KEY",
     "anthropic": "ANTHROPIC_API_KEY",
     "gemini": "GEMINI_API_KEY",
     "openrouter": "OPENROUTER_API_KEY",
@@ -1306,6 +1309,7 @@ def build_parser() -> argparse.ArgumentParser:
     serve.add_argument("--port", type=int, default=8765)
     for key in ("provider", "decider", "stt", "config"):
         serve.add_argument("--" + key)
+    serve.add_argument("--custom-responses-url", help="HTTPS endpoint base for the Custom Responses planner only")
     serve.add_argument("--stt-language", metavar="CODE", help=STT_LANGUAGE_HELP)
     serve.add_argument("--runs-dir", help="write a JSONL timing log per app session here (local only)")
     serve.add_argument("--pointer", help="pointer lane for `point` lines: dexter or dexter:ws://host:port/ws")

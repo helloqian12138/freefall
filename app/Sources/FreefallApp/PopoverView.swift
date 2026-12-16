@@ -129,18 +129,18 @@ struct PopoverView: View {
 
     var askField: some View {
         HStack(spacing: 8) {
-            Button { state.listening ? state.stopListening() : state.startListening() } label: {
+            Button { state.toggleHandsFree() } label: {
                 ZStack {
-                    Circle().fill(state.listening ? P.canopy : Color.clear)
-                    Circle().stroke(state.listening ? Color.clear : P.canopy, lineWidth: 1.2)
+                    Circle().fill(state.handsFreeEnabled ? P.canopy : Color.clear)
+                    Circle().stroke(state.handsFreeEnabled ? Color.clear : P.canopy, lineWidth: 1.2)
                     Image(systemName: "mic.fill").font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(state.listening ? .white : P.canopy)
+                        .foregroundStyle(state.handsFreeEnabled ? .white : P.canopy)
                 }
                 .frame(width: 28, height: 28)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(state.listening ? "Stop listening" : "Talk")
-            .help("Talk: hold \(state.companion.talk.display)")
+            .accessibilityLabel(state.handsFreeEnabled ? "Mute microphone" : "Enable microphone")
+            .help("Toggle microphone: \(state.companion.talk.display)")
             TextField("Ask Freefall to do something", text: $state.draft)
                 .textFieldStyle(.plain)
                 .font(T.body)
@@ -159,15 +159,15 @@ struct PopoverView: View {
     /// shortcut that already existed), plus the instant commands.
     var talkHint: some View {
         HStack(spacing: 6) {
-            Text("Hold").font(T.caption).foregroundStyle(P.ink2)
+            Text("Press").font(T.caption).foregroundStyle(P.ink2)
             Keycap(text: state.companion.talk.display)
-            Text("to talk from any app").font(T.caption).foregroundStyle(P.ink2)
+            Text("to toggle the mic").font(T.caption).foregroundStyle(P.ink2)
             Spacer(minLength: 4)
             Text("Instant: \u{201C}scroll down\u{201D}").font(T.caption).foregroundStyle(P.ink3).lineLimit(1)
                 .help("Instant commands need no model: " + Freefall.instantExamples.joined(separator: ", "))
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Talk shortcut: hold \(state.companion.talk.words), from any app")
+        .accessibilityLabel("Toggle the microphone with \(state.companion.talk.words), from any app")
     }
 
     /// Under the talk hint: the shortcut was changed for this Mac, or the

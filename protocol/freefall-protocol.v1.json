@@ -74,7 +74,7 @@
           "session.create", "input.text.append", "input.audio.end", "computer.command.results", "computer.input.nack",
           "task.activate", "task.dismiss", "task.finish", "confirm.reply", "client.state", "media.frame.meta",
           "live.start", "live.stop", "ax.result", "ax.elements", "memory.set", "answer.insert", "draw.event", "routines.set",
-          "session.created", "computer.label.updated", "computer.commands", "computer.safety.started",
+          "session.created", "input.audio.transcript", "computer.label.updated", "computer.commands", "computer.safety.started",
           "computer.safety.finished", "confirm.request", "ink.draw", "say", "task.updated", "clock.report", "error",
           "live.state", "live.transcript", "live.activity", "ax.query"
         ]},
@@ -107,7 +107,7 @@
         {"if": {"properties": {"type": {"enum": ["computer.safety.started", "computer.safety.finished"]}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/SafetyEvent"}}}},
         {"if": {"properties": {"type": {"const": "confirm.request"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/ConfirmRequest"}}}},
         {"if": {"properties": {"type": {"const": "ink.draw"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/InkDraw"}}}},
-        {"if": {"properties": {"type": {"const": "say"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/Say"}}}},
+        {"if": {"properties": {"type": {"enum": ["say", "input.audio.transcript"]}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/Say"}}}},
         {"if": {"properties": {"type": {"const": "task.updated"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/TaskUpdated"}}}},
         {"if": {"properties": {"type": {"const": "clock.report"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/ClockReport"}}}},
         {"if": {"properties": {"type": {"const": "error"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/Error"}}}},
@@ -460,7 +460,7 @@
       "examples": [{"shape": "rect", "params": {"x": 10, "y": 10, "w": 40, "h": 20}, "color": "#4285ff", "ttl_ms": 1200}]
     },
     "Say": {
-      "x-events": ["say"], "x-direction": "brain-to-client", "x-swift": "SayEvent",
+      "x-events": ["say", "input.audio.transcript"], "x-direction": "brain-to-client", "x-swift": "SayEvent",
       "type": "object", "required": ["text"], "additionalProperties": false,
       "properties": {"text": {"type": "string"}},
       "examples": [{"text": "This is a dry run."}]

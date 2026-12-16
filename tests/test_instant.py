@@ -24,6 +24,35 @@ from ws_test_server import socket_dir, ws_connection
 
 
 # ------------------------------------------------------------------ grammar
+@pytest.mark.parametrize("request_text", ["打开 Gmail 邮箱", "你好，请帮我打开Gmail邮箱。", "打開谷歌郵箱", "Open my Gmail inbox"])
+def test_open_gmail_is_a_single_open_action(request_text):
+    intent = instant.match(request_text, platform="macos")
+    assert intent == instant.Intent("open", text="https://mail.google.com/")
+    assert instant.plan(intent, 320, 200) == ['open "https://mail.google.com/"']
+
+
+@pytest.mark.parametrize(
+    ("request_text", "app"),
+    [
+        ("打开 Chrome。", "Google Chrome"),
+        ("你好，請幫我打開谷歌瀏覽器！", "Google Chrome"),
+        ("请打开 Safari 浏览器", "Safari"),
+        ("打開訪達", "Finder"),
+    ],
+)
+def test_open_app_in_chinese_is_a_single_mac_action(request_text, app):
+    assert instant.match(request_text, platform="macos") == instant.Intent("open", text=app)
+    assert instant.match(request_text, platform="windows") is None
+
+
+@pytest.mark.parametrize(
+    "request_text",
+    ["打开 Gmail 邮箱然后发邮件", "帮我打开前面的蚯蚓", "打开谷歌", "打开 Chrome 然后搜索", "打开 Chrome 的设置"],
+)
+def test_only_explicit_standalone_open_requests_are_shortcuts(request_text):
+    assert instant.match(request_text, platform="macos") is None
+
+
 @pytest.mark.parametrize(
     "text, kind, extra",
     [
@@ -51,6 +80,10 @@ from ws_test_server import socket_dir, ws_connection
         ("press command shift t", "press", dict(keys=("cmd", "shift", "t"))),
         ("press return", "press", dict(keys=("return",))),
         ("click", "click", dict(count=1, button="left")),
+        ("点击这里。", "click", dict(count=1, button="left")),
+        ("請幫我點一下這裡！", "click", dict(count=1, button="left")),
+        ("双击", "click", dict(count=2)),
+        ("右鍵點擊這裡！", "click", dict(button="right")),
         ("double click", "click", dict(count=2)),
         ("double\tclick", "click", dict(count=2)),
         ("right-click here", "click", dict(button="right")),
@@ -82,6 +115,9 @@ def test_grammar_matches(text, kind, extra):
         "scroll down and click buy",
         "scroll down 500",
         "click the Send button",
+        "点击发送按钮",
+        "点击这里然后发送",
+        "如何点击这里？",
         "again",  # no scroll yet
         "a little more",
         "",
@@ -432,7 +468,14 @@ def test_again_repeats_the_last_scroll_and_click_uses_the_pointer(monkeypatch):
             await send(ws, "input.text.append", text="click", pointer=dict(x=10, y=10))
             assert "pointer" in (await until(ws, "error", code="instant"))["message"]
             await asyncio.wait_for(s.job, 1)
-            # A client refusal ends the instant task with its reason.
+    asyncio.run(run())
+
+
+def test_background_open_refusal_reports_why(monkeypatch):
+    NoNetwork(monkeypatch)
+
+    async def run():
+        async with client("background") as (ws, _):
             await send(ws, "input.text.append", text="open Nonexistent App")
             c = (await until(ws, "computer.commands"))["cmds"][0]
             assert c["line"] == 'open "Nonexistent"'
@@ -442,18 +485,19 @@ def test_again_repeats_the_last_scroll_and_click_uses_the_pointer(monkeypatch):
     asyncio.run(run())
 
 
-def test_spoken_click_lands_at_the_pointer_from_push_to_talk(monkeypatch):
+@pytest.mark.parametrize("mode, utterance", [("dry-run", "click"), ("drive", "点击这里。")])
+def test_spoken_click_lands_at_the_pointer_from_push_to_talk(monkeypatch, mode, utterance):
     """Voice: synthesized PCM and a fake recognizer, never the microphone."""
     NoNetwork(monkeypatch)
 
     async def run():
-        async with client("dry-run", stt="fake:click") as (ws, s):
+        async with client(mode, stt=f"fake:{utterance}") as (ws, s):
             await ws.send(HEADER.pack(2, 0, 1) + b"\x00\x10\x00\xf0" * 1200)  # a square wave, not silence
             await send(ws, "input.audio.end", pointer=dict(x=132, y=74))
             c = (await until(ws, "computer.commands"))["cmds"][0]
-            assert c["line"] == "click 64 48" and c["mode"] == "dry-run"
+            assert c["line"] == "click 64 48" and c["mode"] == mode
             await ack(ws, c)
-            await until(ws, "task.updated", title="click", state="done")
+            await until(ws, "task.updated", title=utterance, state="done")
 
     asyncio.run(run())
 

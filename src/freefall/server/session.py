@@ -512,6 +512,7 @@ class Session:
             if not text:
                 await self.emit("error", code="audio", message="No speech heard")
                 return
+            await self.emit("input.audio.transcript", text=text)
             failure = "Speech recognized. Task did not start."
             if is_stop(text):
                 # "stop", "arrête", "توقف" ...: stop like Esc twice, even while
@@ -806,6 +807,7 @@ class Session:
                 guide=guide,
                 platform=self.platform,
                 app_client=not self.local,
+                drive=self.mode == "drive" and not self.local,
                 background=self.mode == "background",
                 # Drawing is a client feature: only a client that says it
                 # draws (capability `draw`) gets shapes, cards and ink.
@@ -891,6 +893,7 @@ class Session:
                 not self.private_capture or routine.target != self.target_app or (mode or self.mode) == "guide"
             ):
                 raise ValueError("share the routine's target app in an acting mode or dry-run")
+        drive_open = False
         # Instant commands ("scroll down", "next tab", ...) run without a model.
         # A task re-activated from the list or sent to a named provider is
         # always planned by the model.
@@ -902,6 +905,14 @@ class Session:
             intent = instant.match(
                 text, last_scroll=self.last_scroll, now=self.clock.now(), platform=self.platform, app=app
             )
+            # Drive launches apps and websites through the normal UI planner,
+            # never through the instant command that calls a workspace API.
+            if intent is not None and intent.kind == "open" and (mode or self.mode) == "drive":
+                # Preserve URL validation even though the planner performs the UI steps.
+                if error := instant.link_error(intent.text):
+                    raise ValueError(error)
+                drive_open = True
+                intent = None
             if intent is not None:
                 return self.start_instant(text, intent, mode, decider, user=user)
         self.require_key(provider or self.cfg.provider)
@@ -925,7 +936,7 @@ class Session:
         self.current = t.id
         if not routine and user and self.private_capture and "routines" in self.capabilities and not b.cfg.guide:
             b.recording = Recording(t.title, self.target_app)
-        self.job = asyncio.create_task(self.plan(b, t, routine))
+        self.job = asyncio.create_task(self.plan(b, t, routine, drive_open=drive_open))
         return self.describe(t)
 
     async def fresh(self):
@@ -934,7 +945,7 @@ class Session:
                 raise ValueError("waiting for a fresh frame")
             self.fresh_after = None
 
-    async def plan(self, b, t, routine=None):
+    async def plan(self, b, t, routine=None, *, drive_open=False):
         candidate = None
         try:
             await self.publish_tasks()
@@ -957,6 +968,11 @@ class Session:
                             result = await b.run(routine.request)
                 finally:
                     self.planning = None
+            if drive_open and result.status in ("done", "asked") and not any(
+                timing.extra.get("input_applied") for timing in result.timings
+            ):
+                result.status = "stopped"
+                result.summary = "No mouse or keyboard action was executed for this open request"
             if b.cfg.guide:
                 shown = "; ".join(b.confirmed)
                 self.guide_history.append((t.title[:300], shown[:600] or "(nothing)"))

@@ -12,7 +12,7 @@ from ..act.quartz import DryRunBackend
 from ..act.executor import Executor, ExecResult
 from ..brain.loop import STOPPED_BEFORE_SEND, Brain
 from ..clock import ActionTiming
-from ..commands import COORD_VERBS, ELEMENT_REF_VERBS, GUIDE_VERBS, MUTATING, Command, describe_command, parse_line
+from ..commands import COORD_VERBS, ELEMENT_REF_VERBS, ELEMENT_VERBS, GUIDE_VERBS, MUTATING, Command, describe_command, parse_line
 from ..elements import _clean_text
 from ..safety.gate import MODIFIER_KEYS, SafetyGate
 from ..tasks.routines import Recording
@@ -31,6 +31,9 @@ def target(cmd, frame):
         display=frame.meta.get("display", 0),
     )
 
+
+DRIVE_DIRECT_ACTIONS = {"open", "copy"} | ELEMENT_VERBS
+DRIVE_INPUT_ONLY = "drive_input_only: Drive acts only through mouse and keyboard"
 
 CLIPBOARD_NOTICE = "I copied a picture to your clipboard. It replaced what you had copied before."
 
@@ -229,6 +232,8 @@ class WireSink(Executor):
                 s.last_scroll = (s.clock.now(), cmd.args["dx"], cmd.args["dy"])
             return res
         s.validate_mode(s.mode)
+        if s.mode == "drive" and cmd.verb in DRIVE_DIRECT_ACTIONS:
+            return ExecResult(cmd, error=DRIVE_INPUT_ONLY)
         if stale(cmd, frame, s.ring.newest(), s.clock.now()):
             return ExecResult(cmd, error="stale_target")
         if cmd.verb == "inspect":
@@ -294,8 +299,8 @@ class WireSink(Executor):
 
 # Client refusals the planner can work around. Nothing was posted for any of
 # them, so another turn is safe. A safety denial, a failed post or anything
-# unknown still stops the task, and so does every refusal in Drive mode, where
-# the real pointer and keyboard are in play.
+# unknown still stops the task. In Drive, recover only from the explicit
+# pre-execution refusal for direct actions, which never posts input.
 RECOVERY_HINTS = {
     "no_target_app": 'no app is receiving input yet. Write open "App name" for the app you need, or click '
     "inside one of its windows first; system-wide shortcuts such as Spotlight do not work here.",
@@ -319,9 +324,12 @@ def _cmd_serial(cmd_id) -> int:
 
 def recoverable(error, mode):
     """The planner hint for a client refusal it may recover from, else None."""
-    if not isinstance(error, str) or mode not in ("background", "dry-run"):
+    if not isinstance(error, str):
         return None
-    return RECOVERY_HINTS.get(error.split(":")[0].strip())
+    kind = error.split(":")[0].strip()
+    if mode == "drive" and kind == "drive_input_only":
+        return "Use visible UI with click, press and type. Open apps via the launcher and websites in a browser."
+    return RECOVERY_HINTS.get(kind) if mode in ("background", "dry-run") else None
 
 
 def client_to_session(at, frame):

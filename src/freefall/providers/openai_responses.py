@@ -3,6 +3,9 @@
 import base64
 import json
 import os
+from urllib.parse import urlsplit
+
+from ..config import check_base_url
 from dataclasses import asdict
 
 import httpx
@@ -31,9 +34,10 @@ class OpenAIResponses:
     supports_images = True
     supports_audio_in = False
 
-    def __init__(self, model="gpt-6-luna", *, api_key=None, base_url="https://api.openai.com/v1"):
+    def __init__(self, model="gpt-6-luna", *, api_key=None, base_url="https://api.openai.com/v1", vendor="openai"):
         self.model = model
-        self.name = f"openai:{model}"
+        self.name = f"{vendor}:{model}"
+        self.vendor = vendor
         self.api_key = api_key
         self.base_url = base_url.rstrip("/")
 
@@ -48,9 +52,11 @@ class OpenAIResponses:
         }
         if tools:
             body["tools"] = [{"type": "function", **asdict(t)} for t in tools]
-        key = self.api_key or os.environ.get("OPENAI_API_KEY")
+        key = self.api_key
+        if not key and self.vendor == "openai":
+            key = os.environ.get("OPENAI_API_KEY")
         if not key:
-            raise ProviderError("no OpenAI API key (set OPENAI_API_KEY)")
+            raise ProviderError(f"no API key for {self.vendor}")
         async with httpx.AsyncClient(timeout=60) as client:
             async with client.stream(
                 "POST",
@@ -113,7 +119,16 @@ def _event_reason(event: dict) -> str:
     return f": {text}" if text else ""
 
 
-def create(model, config):
+def create(model, config, *, vendor="openai"):
+    if vendor == "custom-responses":
+        # Only the explicit configured endpoint; no OpenAI URL or key fallback.
+        base_url = config.custom_responses_url.strip().rstrip("/")
+        check_base_url(vendor, base_url)
+        parts = urlsplit(base_url)
+        if parts.scheme != "https" or "?" in base_url or "#" in base_url or parts.path.endswith("/responses"):
+            raise ValueError("Custom Responses needs an HTTPS base URL without a query, fragment, or /responses suffix")
+        return OpenAIResponses(model, api_key=config.api_key(vendor), base_url=base_url, vendor=vendor)
+
     return OpenAIResponses(
         model,
         api_key=config.api_key("openai"),

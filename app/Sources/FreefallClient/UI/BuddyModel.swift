@@ -99,6 +99,10 @@ public final class BuddyModel: ObservableObject {
     @Published public var ink: [Ink] = []
     @Published public var visible = true
     @Published public var appearance = BuddyAppearance()
+    @Published public var microphoneOpen = false
+    @Published public var hearingSpeech = false
+    @Published public var recognizingSpeech = false
+    @Published public var lastTranscript = ""
     @Published public private(set) var burstStart: Double?
     @Published public private(set) var ripple: (point: CGPoint, time: Double)? {
         didSet {}
@@ -109,6 +113,8 @@ public final class BuddyModel: ObservableObject {
     public var pillRect: CGRect?
     public var onStop: (() -> Void)?
     public var onConfirm: ((String, Bool) -> Void)?
+    public var onCompose: (() -> Void)?
+    public var onToggleMicrophone: (() -> Void)?
 
     var flight: Flight?
     var landing: [(Double, () -> Void)] = []
@@ -156,7 +162,10 @@ public final class BuddyModel: ObservableObject {
     public func showError(_ text: String) { set(state: .error, text: String(text.prefix(40))) }
 
     public func say(_ text: String) { bubble = Bubble(text: text, style: .say, start: Self.now) }
-    public func transcript(_ text: String) { bubble = Bubble(text: text, style: .transcript, start: Self.now) }
+    public func transcript(_ text: String) {
+        lastTranscript = text
+        bubble = Bubble(text: text, style: .transcript, start: Self.now)
+    }
 
     public func requestConfirm(id: String, summary: String, countdown: Double) {
         confirm = Confirm(id: id, summary: summary, total: max(1, countdown), start: Self.now)

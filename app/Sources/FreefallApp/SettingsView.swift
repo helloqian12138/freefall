@@ -84,8 +84,7 @@ struct SettingsView: View {
                     }
                     Text("Careful waits for the screen to settle after every step.").font(T.callout).foregroundStyle(P.ink2)
                 }
-                Toggle("Show the buddy", isOn: $state.showBuddy)
-                Toggle("Follow my cursor when idle", isOn: $state.followCursor)
+                Toggle("Show the top companion", isOn: $state.showBuddy)
             }
             pointerSection
             Section(header: FormHeader("Drawing on screen")) {
@@ -103,12 +102,6 @@ struct SettingsView: View {
                             .font(T.callout).foregroundStyle(P.ink2)
                     }
                 }
-                Picker("Pointer speed", selection: $state.cursorSpeed) {
-                    Text("Slow").tag(Theme.Buddy.Speed.slow)
-                    Text("Normal").tag(Theme.Buddy.Speed.normal)
-                    Text("Fast").tag(Theme.Buddy.Speed.fast)
-                }
-                .pickerStyle(.segmented)
             }
             startupSection
             safetySection
@@ -123,7 +116,7 @@ struct SettingsView: View {
     }
 
     var pointerSection: some View {
-        Section(header: FormHeader("Pointer icon")) {
+        Section(header: FormHeader("Companion avatar")) {
             LabeledContent("Shape") {
                 HStack(spacing: 12) {
                     Picker("Shape", selection: $state.pointerAppearance.icon) {
@@ -141,7 +134,7 @@ struct SettingsView: View {
                 HStack(spacing: 12) {
                     Button("Reset to Default") { state.pointerAppearance = BuddyAppearance() }
                         .disabled(state.pointerAppearance == BuddyAppearance())
-                    ColorPicker("Pointer color", selection: pointerColor, supportsOpacity: false)
+                    ColorPicker("Avatar color", selection: pointerColor, supportsOpacity: false)
                         .labelsHidden()
                 }
             }
@@ -188,6 +181,8 @@ struct SettingsView: View {
         }
     }
 
+    @ViewState var responsesURLDraft = ""
+
     var brainSection: some View {
         Section(header: FormHeader("Brain")) {
             LabeledContent("Brain") {
@@ -210,17 +205,38 @@ struct SettingsView: View {
             LabeledContent("Provider and model") {
                 HStack {
                     Picker("", selection: Binding(get: { state.provider }, set: { name in
+                        guard name != state.provider else { return }
+                        responsesURLDraft = state.customResponsesURL
                         state.provider = name
                         state.model = BrainLaunch.provider(named: name).defaultModel
+                        if name == BrainLaunch.customResponses { keyAccount = BrainLaunch.customResponsesKey }
                         state.brainSettingsChanged()
                     })) {
                         ForEach(BrainLaunch.providers, id: \.name) { Text($0.name).tag($0.name) }
-                    }.labelsHidden().frame(width: 110)
+                    }.labelsHidden().frame(width: 165)
                     TextField("", text: $state.model).font(T.mono).textFieldStyle(.roundedBorder).frame(width: 130)
                         .onSubmit { state.brainSettingsChanged() }
                 }
             }
-            ChatGPTPlanRow(state: state)
+            if state.provider == BrainLaunch.customResponses {
+                LabeledContent("Base URL") {
+                    TextField("https://provider.example/v1", text: $responsesURLDraft)
+                        .font(T.mono).textFieldStyle(.roundedBorder)
+                        .onAppear {
+                            responsesURLDraft = state.customResponsesURL
+                            keyAccount = BrainLaunch.customResponsesKey
+                        }
+                    Button("Apply") {
+                        guard let url = BrainLaunch.customResponsesEndpoint(responsesURLDraft) else { return }
+                        state.customResponsesURL = url.absoluteString
+                        state.brainSettingsChanged()
+                    }.disabled(BrainLaunch.customResponsesEndpoint(responsesURLDraft) == nil)
+                }
+                Text("Use the base URL without /responses and your provider's vision model ID. Save its key below. This endpoint receives the screen you share for planning, not voice or safety checks.")
+                    .font(T.callout).foregroundStyle(P.ink2)
+            } else {
+                ChatGPTPlanRow(state: state)
+            }
         }
     }
 
@@ -347,7 +363,7 @@ struct SettingsView: View {
     var shortcuts: some View {
         Form {
             Section(header: FormHeader("Keys")) {
-                LabeledContent("Push to talk (hold)") {
+                LabeledContent("Toggle microphone") {
                     ShortcutRecorder(current: state.companion.talk, others: [state.companion.stop, state.companion.open],
                                      clearable: false) { s in
                         if let s { state.companion.talk = s }
@@ -392,7 +408,9 @@ struct SettingsView: View {
                     }
                 }
                 LabeledContent("Format") { Text("24 kHz mono, 40 ms chunks").font(T.mono).foregroundStyle(P.ink2) }
-                Text("The microphone opens while you hold the talk keys, and stays open while Live is on. A chosen microphone that is unplugged falls back to the system default.")
+                Toggle("Hands-free microphone", isOn: Binding(get: { state.handsFreeEnabled },
+                                                              set: { state.setHandsFree($0) }))
+                Text("Requires a local speech model. After a pause, Freefall submits the transcript automatically. Press \(state.companion.talk.display) to mute or unmute.")
                     .font(T.callout).foregroundStyle(P.ink2)
             }
             Section(header: FormHeader("Speech to text")) {

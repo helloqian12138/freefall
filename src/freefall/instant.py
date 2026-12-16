@@ -56,6 +56,27 @@ _POLITE = re.compile(r"^(?:please\s+|hey\s+freefall[,\s]+|freefall[,\s]+|can you
 # For trailing words (also app, folder and key below), match only the last
 # separator and strip the rest. On a miss, \s+ retries at every space in a run.
 _PLEASE_SUFFIX = re.compile(r"\splease[.!]*$", re.I)
+_ZH_OPEN = r"(?:你好[，,]?\s*)?(?:请|請)?\s*(?:帮我|幫我)?\s*打[开開]\s*"
+_OPEN_GMAIL = re.compile(
+    r"(?:open\s+(?:my\s+)?gmail(?:\s+(?:mailbox|inbox))?|"
+    rf"{_ZH_OPEN}(?:gmail(?:\s*(?:邮箱|郵箱|信箱|收件箱))?|谷歌\s*(?:邮箱|郵箱|信箱)))",
+    re.I,
+)
+_ZH_OPEN_APP = re.compile(rf"{_ZH_OPEN}(.+)", re.I)
+_ZH_APP_NAMES = {
+    "chrome": "Google Chrome",
+    "google chrome": "Google Chrome",
+    "谷歌浏览器": "Google Chrome",
+    "谷歌瀏覽器": "Google Chrome",
+    "safari": "Safari",
+    "safari 浏览器": "Safari",
+    "safari 瀏覽器": "Safari",
+    "safari浏览器": "Safari",
+    "safari瀏覽器": "Safari",
+    "finder": "Finder",
+    "访达": "Finder",
+    "訪達": "Finder",
+}
 _SCROLL = re.compile(
     r"^scroll\s+(up|down)(?:\s+(?:by\s+)?(\d{1,3})(?:\s+(?:times|notches|steps|lines))?|\s+(a\s+(?:little\s+)?bit|a\s+little|a\s+lot|more))?$",
     re.I,
@@ -72,6 +93,13 @@ _ANOTHER_PAGE = re.compile(r"^(?:another|one\s+more|next)\s+(?:full\s+)?(?:page|
 _TAB = re.compile(r"^(?:(?:go|switch)\s+to\s+)?(?:the\s+)?(next|previous|prev)\s+tab$", re.I)
 _ZOOM = re.compile(r"^zoom\s+(in|out)$", re.I)
 _CLICK = re.compile(r"^(?:(double|right)[\s-]?)?click(?:\s+(?:here|there|it|that))?$", re.I)
+# Like English "click here", only an entire pointer-local request matches.
+# An explicit target ("点击发送按钮") still needs the planner and screenshot.
+_ZH_CLICK = re.compile(
+    r"[请請]?\s*(?:[帮幫]我)?\s*"
+    r"(?:(?P<double>[双雙])[击擊]|(?:(?P<right>右)[键鍵]?|左[键鍵]?)?[点點][击擊]?)"
+    r"\s*(?:一下\s*)?(?:这里|這裡|这儿|這兒|那里|那裡)?"
+)
 # Common app shortcuts, English and Spanish, by exact phrasing only: anything
 # longer ("find Jev on this page", "go back to the inbox") goes to the model.
 # Each is one key chord, so nothing is typed and no text field is involved.
@@ -208,6 +236,18 @@ def match(
     request = _POLITE.sub("", text.strip())
     if please := _PLEASE_SUFFIX.search(request):
         request = request[: please.start()].rstrip().removesuffix(",")
+    simple_request = request.rstrip(" .!。！")
+    if click := _ZH_CLICK.fullmatch(simple_request):
+        if click["double"]:
+            return Intent("click", count=2)
+        if click["right"]:
+            return Intent("click", button="right")
+        return Intent("click")
+    if _OPEN_GMAIL.fullmatch(simple_request):
+        return Intent("open", text="https://mail.google.com/")
+    if platform in (None, "macos") and (app_open := _ZH_OPEN_APP.fullmatch(simple_request)):
+        if name := _ZH_APP_NAMES.get(app_open[1].casefold()):
+            return Intent("open", text=name)
     if match_open := re.fullmatch(r"open\s+(.+)", request, re.I):
         rest = match_open[1]
         quoted = _quoted(rest)
@@ -377,7 +417,7 @@ def plan(intent: Intent, width: int, height: int, pointer: tuple[int, int] | Non
     if k == "click":
         if pointer is None:
             raise InstantError(
-                "Point at what to click, then hold the talk keys and say “click”: "
+                "Point at what to click and say “click” (or “点击这里”): "
                 "the pointer is not over the screen Freefall sees."
             )
         if intent.count == 2:

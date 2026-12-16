@@ -56,7 +56,8 @@ import Testing
         // No target app: no element command runs, in any mode (Guide refuses it before looking).
         for mode in InputMode.allCases {
             let out = Executor(mode: mode).executeElement(.pressElement(n: 1), node: node, expected: snap, mapping: nil)
-            #expect(!out.ok && out.error == (mode == .guide ? Executor.guideRefusal : "no_target_app") && out.planned.isEmpty)
+            let error = mode == .guide ? Executor.guideRefusal : mode == .drive ? Executor.driveInputOnly : "no_target_app"
+            #expect(!out.ok && out.error == error && out.planned.isEmpty)
         }
         // The element belongs to another process than the target: refused before any AX read or action.
         let finder = Executor(mode: .background, targetApp: "com.apple.finder")
@@ -69,53 +70,35 @@ import Testing
         #expect(!out.ok && out.error?.hasPrefix("bad_command") == true)
     }
 
-    @Test func driveTypeIntoElementNeverSendsKeysToAnotherApp() {
-        // A field that takes AX focus but rejects AX text (web views, Electron),
-        // while another app (pid 999) stays frontmost: no key event may be posted.
+    @Test func driveRefusesElementWritesBeforeAccessibility() {
+        let node = AXNode.application(pid: 1)
+        let snapshot = ElementSnapshot(role: "AXTextField", name: "Field", frame: [0, 0, 10, 10], enabled: true, pid: 1)
         let poster = RecordingPoster()
-        let e = Executor(mode: .drive, targetApp: "FixtureApp", poster: poster)
-        e.frontmostPID = { 999 }
-        e.frontmostWait = 0.05
-        var clicks = 0
-        let out = e.typeIntoElement("Jev", pid: 42, mapping: nil, focus: { true }, axInsert: { nil },
-                                    clickCenter: { clicks += 1; return ExecOutcome(ok: true, via: "stub-click") })
-        #expect(!out.ok && out.error == "off_target_element")
-        #expect(clicks == 1)  // it tried to bring the target forward first
-        #expect(poster.log.isEmpty && e.postedCount == 0)
-        // A refused click (e.g. another window covers the field) also posts no keys.
-        let blocked = e.typeIntoElement("Jev", pid: 42, mapping: nil, focus: { false }, axInsert: { nil },
-                                        clickCenter: { ExecOutcome(ok: false, error: "off_target_window: blocked", via: "none") })
-        #expect(blocked.error == "off_target_window: blocked" && poster.log.isEmpty)
-        // Once the target is frontmost the key fallback runs (recorded here, not posted).
-        e.frontmostPID = { 42 }
-        let typed = e.typeIntoElement("Jev", pid: 42, mapping: nil, focus: { true }, axInsert: { nil },
-                                      clickCenter: { Issue.record("no click needed"); return ExecOutcome(ok: true, via: "x") })
-        #expect(typed.ok && poster.log.contains { $0.0.kind == .unicode && $0.0.text == "Jev" })
+        let executor = Executor(mode: .drive, targetApp: "FixtureApp", poster: poster)
+        let actions: [Command] = [.pressElement(n: 1), .focusElement(n: 1), .typeElement(n: 1, text: "hello")]
+        for action in actions {
+            for axOnly in [false, true] {
+                let out = executor.executeElement(action, node: node, expected: snapshot, mapping: nil, axOnly: axOnly)
+                #expect(!out.ok && out.error == Executor.driveInputOnly && poster.log.isEmpty)
+            }
+        }
     }
 
     @Test func fastPathLineNeverFallsBackToAClickAtTheCentre() {
         // `ax_only` (the brain's fast safety path): a field that refuses AX
-        // focus is refused, with nothing clicked or typed, in every mode.
-        for mode in [InputMode.background, .drive] {
+        // focus is refused, with nothing clicked or typed.
+        do {
             let poster = RecordingPoster()
-            let e = Executor(mode: mode, targetApp: "FixtureApp", poster: poster)
-            e.frontmostPID = { 42 }
-            let out = e.typeIntoElement("Jev", pid: 42, mapping: nil, focus: { false }, axOnly: true, axInsert: { nil },
+            let e = Executor(mode: .background, targetApp: "FixtureApp", poster: poster)
+            let out = e.typeIntoElement("Jev", mapping: nil, focus: { false }, axOnly: true, axInsert: { nil },
                                         clickCenter: { Issue.record("no click on a fast line"); return ExecOutcome(ok: true, via: "x") })
             #expect(!out.ok && out.error == "ax_focus_failed")
             #expect(poster.log.isEmpty && e.postedCount == 0)
         }
-        // Drive mode with the target not frontmost would need a click to bring it forward: refused too.
-        let poster = RecordingPoster()
-        let e = Executor(mode: .drive, targetApp: "FixtureApp", poster: poster)
-        e.frontmostPID = { 999 }
-        let out = e.typeIntoElement("Jev", pid: 42, mapping: nil, focus: { true }, axOnly: true, axInsert: { nil },
-                                    clickCenter: { Issue.record("no click on a fast line"); return ExecOutcome(ok: true, via: "x") })
-        #expect(!out.ok && out.error == "ax_focus_failed" && poster.log.isEmpty)
         // Without the flag (the normal path) the click fallback is unchanged.
         var clicks = 0
         let normal = Executor(mode: .background, targetApp: "FixtureApp", poster: RecordingPoster())
-        _ = normal.typeIntoElement("Jev", pid: 42, mapping: nil, focus: { false }, axInsert: { nil },
+        _ = normal.typeIntoElement("Jev", mapping: nil, focus: { false }, axInsert: { nil },
                                    clickCenter: { clicks += 1; return ExecOutcome(ok: false, error: "stub", via: "none") })
         #expect(clicks == 1)
         // The wire field decodes.
@@ -127,8 +110,7 @@ import Testing
         // Background mode posts keys to the target's pid, so frontmost does not matter.
         let poster = RecordingPoster()
         let e = Executor(mode: .background, targetApp: "FixtureApp", poster: poster)
-        e.frontmostPID = { 999 }
-        let out = e.typeIntoElement("Jev", pid: 42, mapping: nil, focus: { true }, axInsert: { nil },
+        let out = e.typeIntoElement("Jev", mapping: nil, focus: { true }, axInsert: { nil },
                                     clickCenter: { Issue.record("no click in background"); return ExecOutcome(ok: true, via: "x") })
         // Not refused for frontmost; whatever it posts goes to one process, never the system stream.
         #expect(out.error != "off_target_element")
@@ -190,6 +172,8 @@ import Testing
         let m = Mapping(shotW: 1000, shotH: 1000, display: DisplayGeometry(id: 1, x: 0, y: 0, widthPt: 1000, heightPt: 1000, scale: 1))
         let other = ex.execute(.click(x: 150, y: 150, button: .left, count: 1), mapping: m)  // on Mail's window
         #expect(other.ok && other.via == "hid-events")
+        #expect(poster.log.map { $0.0.kind } == [.mouseMove, .mouseDown, .mouseUp])
+        #expect(poster.log.allSatisfy { $0.1 == .system && $0.0.x == 150 && $0.0.y == 150 })
         let gap = ex.execute(.click(x: 700, y: 700, button: .left, count: 1), mapping: m)  // the desktop
         #expect(gap.ok)
         #expect(poster.log.allSatisfy { $0.1 == .system })

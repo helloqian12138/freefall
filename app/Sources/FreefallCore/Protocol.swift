@@ -28,6 +28,7 @@ public enum EventType {
     // brain -> client
     public static let liveState = "live.state"
     public static let liveTranscript = "live.transcript"
+    public static let audioTranscript = "input.audio.transcript"
     public static let liveActivity = "live.activity"
     public static let axQuery = "ax.query"
     public static let sessionCreated = "session.created"

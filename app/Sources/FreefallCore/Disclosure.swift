@@ -60,11 +60,10 @@ public enum Disclosure {
     /// goes to the Live model's company and it is not named. OpenAI stays
     /// named with its key saved: the safety check still uses it.
     public static func recipients(provider: String, model: String? = nil, liveProvider: String?, openAIKey: Bool,
-                                  localBaseURL: String? = nil, voiceLocal: Bool = false) -> [String] {
+                                  localBaseURL: String? = nil, voiceLocal: Bool = false, customResponsesURL: String? = nil) -> [String] {
         var out: [String] = []
         func add(_ name: String?) { if let name, !out.contains(name) { out.append(name) } }
-        add(plannerName(provider: provider, model: model))
-        if BrainLaunch.provider(named: provider).vendor == "ollama" { add(localServer(baseURL: localBaseURL)) }
+        add(notesRecipient(provider: provider, model: model, localBaseURL: localBaseURL, customResponsesURL: customResponsesURL))
         if !voiceLocal, let live = liveProvider, let vendor = live.split(separator: ":").first {
             add(company(vendor: String(vendor)))
         }
@@ -148,7 +147,12 @@ public enum Disclosure {
     /// Who receives per-app notes: the planner only (they go into its prompt),
     /// named as in `recipients`; for the Local model, its server when that is
     /// not on this Mac. nil: they stay on this Mac.
-    public static func notesRecipient(provider: String, model: String?, localBaseURL: String?) -> String? {
+    public static func notesRecipient(provider: String, model: String?, localBaseURL: String?, customResponsesURL: String? = nil) -> String? {
+        if provider == BrainLaunch.customResponses {
+            guard let url = customResponsesURL.flatMap(BrainLaunch.customResponsesEndpoint), let host = url.host else { return nil }
+            let port = url.port.map { ":\($0)" } ?? ""
+            return "the custom Responses server at \(host)\(port)"
+        }
         if BrainLaunch.provider(named: provider).vendor == "ollama" { return localServer(baseURL: localBaseURL) }
         return plannerName(provider: provider, model: model)
     }

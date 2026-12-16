@@ -125,7 +125,7 @@ def _platform_prompt(platform: str | None = None) -> str:
 SYSTEM_PROMPT = _platform_prompt()
 
 # With the Freefall app as the client, `open "Name"` opens and switches apps in
-# every mode. The terminal runner has no such command and keeps Spotlight.
+# Background and Dry-run. Drive and the terminal runner keep Spotlight.
 _MAC_SPOTLIGHT_LINE = """- Prefer keyboard shortcuts: cmd+space opens Spotlight, cmd+l focuses a browser address bar, cmd+t opens a new tab, cmd+tab switches apps."""
 _MAC_OPEN_LINES = """- To open an app or a folder, or to switch to an app, write open "Name" (open "Safari", open "TextEdit", open "Downloads"). Never use Spotlight (cmd+space) or cmd+tab for that: system-wide shortcuts do not reach the app you are working in.
 - Prefer keyboard shortcuts inside an app: cmd+l focuses a browser address bar, cmd+t opens a new tab, cmd+n a new window or document."""
@@ -141,7 +141,20 @@ BACKGROUND_HINT = (
     "Mode: background. You act inside app windows while the user keeps their own pointer and keyboard focus. "
     "Keys go to the app you last opened or clicked in, so system-wide shortcuts (Spotlight, the app switcher, "
     'Mission Control) do nothing: open or switch apps with open "Name", and click inside a window before '
-    "typing or pressing keys there."
+    "typing or pressing keys there. If the user only asked to open an app or URL and the open command "
+    'succeeded, write done "summary"; do not wait for the app or tab to come to the foreground.'
+)
+
+DRIVE_HINT = (
+    "Mode: Drive. All app operations must use mouse and keyboard commands. Use the system launcher or an existing "
+    "window to open apps and folders, and the browser address bar to open websites. Check the next screenshot "
+    "after opening a launcher or changing apps before typing. Copy with the app's keyboard shortcuts or visible UI. "
+    "Do not use direct open, screenshot clipboard copy, or accessibility element actions. "
+    "These are text commands executed by the Freefall desktop app, not API function tools. "
+    "Even without function tools, emit the command lines directly (for example, press cmd+l on a Mac "
+    "when a browser is already frontmost). Use the screenshot to choose the next action. "
+    "For a request to act on the computer, perform the UI steps rather than only describing them. "
+    "For an open request, confirm the requested app or page on screen before reporting completion."
 )
 
 GRID_NOTE = "coordinates are on a 0-1000 grid over the attached screenshot: 0 0 is top-left, 1000 1000 bottom-right"
@@ -255,13 +268,15 @@ def system_prompt(
     platform: str | None = None,
     language: str = "",
     app_client: bool = False,
+    drive: bool = False,
     draw: bool = True,
     draw_visible: bool = False,
 ) -> str:
     """The planner prompt in the coordinate space the model writes.
 
     app_client: the Freefall app executes the lines (it has `open "Name"`):
-    on macOS the prompt lists it and stops suggesting Spotlight.
+    on macOS outside Drive the prompt lists it and stops suggesting Spotlight.
+    drive: use the system keyboard and pointer, not direct app operations.
 
     pointer: add the `point "..."` line. Its instruction carries no
     coordinates, so it reads the same in every space.
@@ -278,7 +293,7 @@ def system_prompt(
     """
     platform = resolve_platform(platform)
     prompt = _guide_prompt(platform, draw) if guide else _platform_prompt(platform)
-    if app_client and not guide and platform == "macos":
+    if app_client and not guide and not drive and platform == "macos":
         prompt = prompt.replace(_MAC_SPOTLIGHT_LINE, _MAC_OPEN_LINES).replace(
             "wait MS ", OPEN_COMMAND_LINE + "wait MS ", 1
         )
@@ -292,7 +307,9 @@ def system_prompt(
     if guide:
         el = (GUIDE_ELEMENT_PROMPT + (DRAW_ELEMENT_PROMPT if draw else "")) if elements else ""
         return prompt + el + seen + _language_hint(language)
-    el = (ELEMENT_PROMPT + (DRAW_ELEMENT_PROMPT if draw else "")) if elements else ""
+    el = (("" if drive else ELEMENT_PROMPT) + (DRAW_ELEMENT_PROMPT if draw else "")) if elements else ""
+    if drive:
+        prompt += "\n" + DRIVE_HINT + "\n"
     return prompt + el + (POINT_PROMPT if pointer else "") + seen + _language_hint(language)
 
 

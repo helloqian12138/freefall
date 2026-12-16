@@ -126,6 +126,7 @@ class BrainConfig:
     draw_visible: bool = False
     # The Freefall app client runs the lines: it can `open "Name"` (prompt.py).
     app_client: bool = False
+    drive: bool = False
     # Background mode: input goes to one app's pid, so global shortcuts
     # (Spotlight, Start, the app switcher) never reach the system. They are
     # refused here with feedback, and the rest of that turn is skipped: its
@@ -1008,6 +1009,7 @@ class Brain:
             self._last_dispatch_t = timing.dispatched_t
             self._last_posted_client_t = res.posted_client_t
             if res.error is None:
+                timing.extra["input_applied"] = True
                 self._last_mutating_cmd, self._changes_at_mutation = cmd, changes0
                 self._seq_at_mutation = seq0
         status = "ok" if res.error is None else f"error: {res.error}"
@@ -1259,6 +1261,7 @@ class Brain:
             platform=self.cfg.platform,
             language=self.cfg.language,
             app_client=self.cfg.app_client,
+            drive=self.cfg.drive,
             draw=self.cfg.draw,
             draw_visible=self.cfg.draw_visible,
         )
@@ -1581,7 +1584,7 @@ class Brain:
     def _app_check(self) -> str | None:
         """After `open "X"`: why the screen does not show X in front, or None.
         Unknown (no report, dry run) is None: step_done still judges the frame.
-        Only where `open` activates the app (Drive). Background opens it
+        Only where the executor activates the app. Background opens it
         without bringing it forward, so another app in front is normal there."""
         if self._opened is None or self.cfg.dry_run or self.cfg.background:
             return None

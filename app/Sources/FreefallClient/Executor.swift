@@ -136,10 +136,6 @@ public final class Executor {
         return (Double(p.x), Double(p.y))
     }
 
-    /// The frontmost app's pid: where drive-mode key events land.
-    public var frontmostPID: () -> pid_t? = { Apps.frontmost?.processIdentifier }
-    /// How long drive mode waits for the target to come forward after a click.
-    public var frontmostWait: Double = 0.5
     /// How long `axType` polls `AXValue` after an AX write returns success, so
     /// asynchronous AX trees (Chromium/Electron `contenteditable`) settle before
     /// falling back to key events (which would otherwise insert a duplicate copy).
@@ -163,6 +159,7 @@ public final class Executor {
     }
 
     /// Guide mode's refusal, for every command that is not guide-safe.
+    public static let driveInputOnly = "drive_input_only: Drive acts only through mouse and keyboard"
     public static let guideRefusal = "guide_mode: Guide never acts; point, circle or say instead"
 
     // MARK: - Target resolution
@@ -243,6 +240,9 @@ public final class Executor {
     }
 
     func postAll(_ evs: [OSEvent], to target: PostTarget) throws {
+        if poster is CGEventPoster, evs.contains(where: { $0.kind != .sleep }), !CGEventPoster.canPost {
+            throw PostError.noPostAccess
+        }
         do {
             for e in evs {
                 try poster.post(e, to: target)
@@ -562,8 +562,7 @@ public final class Executor {
         return nil
     }
 
-    /// Opens the app (NSWorkspace) or the folder (in Finder). `activate`:
-    /// bring it forward (drive); background opens without taking focus.
+    /// Opens an app, URL or folder without taking focus in Background mode.
     /// Returns an error string or nil. Replaceable in tests.
     public var performOpen: (OpenTarget, Bool) -> String? = { target, activate in
         let ws = NSWorkspace.shared
@@ -615,13 +614,14 @@ public final class Executor {
     }
 
     /// `open "name"`: no input events. Dry-run resolves and reports only.
-    /// Background opens without bringing anything forward; drive brings it
-    /// forward. A session with a target app opens only that app. What the
+    /// Background opens without bringing anything forward. Drive refuses this
+    /// command. A session with a target app opens only that app. What the
     /// brain gets back is the kind (app or folder), never another app's name.
     func open(_ name: String) -> ExecOutcome {
         func fail(_ why: String) -> ExecOutcome { ExecOutcome(ok: false, error: why, via: "none") }
         // execute() refuses this first in Guide; kept here too so no path opens an app.
         if mode == .guide { return fail(Self.guideRefusal) }
+        if mode == .drive { return fail(Self.driveInputOnly) }
         let target: OpenTarget
         do {
             if let url = try OpenTarget.linkURL(name) {
@@ -657,7 +657,7 @@ public final class Executor {
             return ExecOutcome(ok: true, via: "dry-run", postedAt: clock.now(), observed: ["open": kind])
         }
         let t = clock.now()
-        if let err = performOpen(target, mode == .drive) { return fail(err) }
+        if let err = performOpen(target, false) { return fail(err) }
         // Background opens without bringing the app forward, so nothing says
         // where the next keys go: a `press cmd+l` straight after `open
         // "Safari"` came back as no_target_app, or went to the app used before.
@@ -694,6 +694,7 @@ public final class Executor {
     public func copyPicture(_ png: Data?) -> ExecOutcome {
         func fail(_ why: String) -> ExecOutcome { ExecOutcome(ok: false, error: why, via: "none") }
         if mode == .guide { return fail(Self.guideRefusal) }
+        if mode == .drive { return fail(Self.driveInputOnly) }
         guard let png, !png.isEmpty, png.count <= Self.maxClipboardPNG,
               png.starts(with: [0x89, 0x50, 0x4E, 0x47]) else { return fail("bad_command: copy came without a picture") }
         if mode == .dryRun {
@@ -715,7 +716,8 @@ public final class Executor {
     /// Act on an element of an `ax.elements` table. Refuses an element that
     /// is not in the target app (`off_target_element`) and one whose role,
     /// name or frame changed since the table was sent (`stale_target`).
-    /// Dry-run only re-reads it. Otherwise the AX action comes first; when the
+    /// Drive never acts on element IDs. Dry-run only re-reads them. In Background
+    /// the AX action comes first; when the
     /// element has none, the command falls back to a click or typed keys at
     /// the element (the same path, and checks, as pixel commands).
     /// `axOnly` (the brain's fast safety path): never fall back to a click or
@@ -730,6 +732,7 @@ public final class Executor {
             ExecOutcome(ok: false, error: why, via: "none", observed: detail.map { ["detail": $0] } ?? [:])
         }
         if mode == .guide && !cmd.isGuideSafe { return fail(Self.guideRefusal) }
+        if mode == .drive && !cmd.isShow { return fail(Self.driveInputOnly) }
         guard let name = targetApp, let pid = Apps.find(name)?.processIdentifier else { return fail("no_target_app") }
         guard expected.pid == pid, node.pid == pid else { return fail("off_target_element") }
         let now = ElementReader.snapshot(node)
@@ -788,7 +791,7 @@ public final class Executor {
                 if out.ok { out.cursor = center }
                 return out
             }
-            var out = typeIntoElement(text, pid: pid, mapping: mapping, focus: focus, axOnly: axOnly,
+            var out = typeIntoElement(text, mapping: mapping, focus: focus, axOnly: axOnly,
                                       axInsert: { self.axType(text, app: app, planned: []) },
                                       clickCenter: { atCenter(.click(x: 0, y: 0, button: .left, count: 1)) })
             if out.ok { out.cursor = center }
@@ -798,53 +801,24 @@ public final class Executor {
         }
     }
 
-    /// `type #N`: focus the field (or click it), insert the text through AX,
-    /// else fall back to key events. In drive mode key events go to the
-    /// system, that is to the frontmost app, and AX focus does not bring the
-    /// target forward, so the fallback runs only while the target is
-    /// frontmost: if it is not, the element's centre is clicked (the pixel
-    /// path, with its window checks) and the target must then be frontmost,
-    /// otherwise nothing is typed (`off_target_element`). Background mode
-    /// posts keys to the target's pid, so it needs no such check.
-    /// `axOnly`: no click at the centre; a field that refuses AX focus, or a
-    /// drive-mode target that is not frontmost, refuses with `ax_focus_failed`.
+    /// Background-only: focus (or click) the field, then insert through AX
+    /// or post keys to the target process. Fast-path lines may only use AX focus.
     static let axFocusFailed = ExecOutcome(ok: false, error: "ax_focus_failed", via: "none",
                                            observed: ["detail": "the field refused AX focus; nothing was clicked or typed"])
 
-    func typeIntoElement(_ text: String, pid: pid_t, mapping: Mapping?, focus: () -> Bool, axOnly: Bool = false,
+    func typeIntoElement(_ text: String, mapping: Mapping?, focus: () -> Bool, axOnly: Bool = false,
                          axInsert: () -> ExecOutcome?, clickCenter: () -> ExecOutcome) -> ExecOutcome {
-        var clicked = false
+        guard mode == .background else { return ExecOutcome(ok: false, error: Self.driveInputOnly, via: "none") }
         if !focus() {
             if axOnly { return Self.axFocusFailed }
             let c = clickCenter()
             guard c.ok else { return c }
-            clicked = true
         }
         if let out = axInsert() { return out }
-        if mode == .drive && frontmostPID() != pid {
-            if !clicked {
-                if axOnly { return Self.axFocusFailed }
-                let c = clickCenter()
-                guard c.ok else { return c }
-            }
-            guard waitFrontmost(pid) else {
-                return ExecOutcome(ok: false, error: "off_target_element", via: "none",
-                                   observed: ["detail": "target app is not frontmost; keys would reach another app"])
-            }
-        }
         let prevPreferAX = preferAX
         preferAX = false
         defer { preferAX = prevPreferAX }
         return execute(.type(text: text), mapping: mapping)  // keys to the focused field
-    }
-
-    func waitFrontmost(_ pid: pid_t) -> Bool {
-        let deadline = Date().addingTimeInterval(frontmostWait)
-        while true {
-            if frontmostPID() == pid { return true }
-            if Date() >= deadline { return false }
-            usleep(20_000)
-        }
     }
 
     // MARK: - Stop

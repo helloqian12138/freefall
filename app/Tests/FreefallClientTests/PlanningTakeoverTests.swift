@@ -4,6 +4,39 @@ import Testing
 @testable import FreefallCore
 
 @Suite struct PlanningTakeoverTests {
+    @MainActor @Test func stopButtonListensAgainAfterTheBrainAcknowledges() {
+        let overlay = OverlayController()
+        overlay.docked = true
+        let session = ClientSession(config: SessionConfig(), overlay: overlay)
+        var stopped: [Bool] = []
+        session.events.stoppedByUser = { stopped.append($0) }
+        session.handle(Envelope(type: EventType.labelUpdated, ts: 0, data: ["label": "Thinking"]))
+        session.userStop(continueListening: true)
+        #expect(stopped == [true])
+        #expect(!session.canHearHandsFree)
+        session.handle(Envelope(type: EventType.labelUpdated, ts: 1, data: ["label": "Listening"]))
+        #expect(!session.canHearHandsFree)
+        session.handle(Envelope(type: EventType.labelUpdated, ts: 2, data: ["label": "Paused"]))
+        #expect(session.canHearHandsFree)
+        #expect(overlay.model.state == .idle)
+
+        session.userInput(.killAll)
+        session.handle(Envelope(type: EventType.labelUpdated, ts: 3, data: ["label": "Paused"]))
+        #expect(stopped == [true, false])
+        #expect(!session.canHearHandsFree)
+    }
+
+    @MainActor @Test func aReadyBrainDoesNotReplaceTheDocksDoneBadgeWithListening() {
+        let overlay = OverlayController()
+        overlay.docked = true
+        let session = ClientSession(config: SessionConfig(), overlay: overlay)
+        overlay.model.set(state: .done)
+        session.handle(Envelope(type: EventType.labelUpdated, ts: 1, data: ["label": "Listening"]))
+        #expect(overlay.model.state == .done)
+        overlay.model.advance(pointer: .zero, now: BuddyModel.now + 5)
+        #expect(overlay.model.state == .idle)
+    }
+
     @MainActor @Test func stopPendingPlanningBeforeTheFirstCommand() {
         var cfg = SessionConfig()
         cfg.mode = .drive

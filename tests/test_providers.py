@@ -438,3 +438,39 @@ def test_anthropic_reports_invalid_text_delta_as_a_provider_error(mock, monkeypa
     with pytest.raises(ProviderError, match="invalid content block delta"):
         collect(provider, images=())
     assert provider.timing.done_at is None
+
+
+def test_custom_responses_sends_images_with_its_own_key(monkeypatch):
+    seen = []
+
+    def reply(request):
+        seen.append(request)
+        return sse([{"type": "response.output_text.delta", "delta": "press return"}])
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(reply))
+    from freefall.providers import openai_responses
+
+    monkeypatch.setattr(openai_responses.httpx, "AsyncClient", lambda **kwargs: client)
+    monkeypatch.setenv("OPENAI_API_KEY", "official-test-key")
+    cfg = Config(custom_responses_url="https://planner.example/v1/")
+    monkeypatch.delenv("FREEFALL_CUSTOM_RESPONSES_API_KEY", raising=False)
+    with pytest.raises(ProviderError, match="no API key for custom-responses"):
+        collect(get_provider("custom-responses:vision", cfg))
+    monkeypatch.setenv("FREEFALL_CUSTOM_RESPONSES_API_KEY", "custom-test-key")
+    assert collect(get_provider("custom-responses:vision", cfg)) == ["press return"]
+    request, = seen
+    assert str(request.url) == "https://planner.example/v1/responses"
+    assert request.headers["Authorization"] == "Bearer custom-test-key"
+    body = json.loads(request.content)
+    assert body["model"] == "vision" and body["store"] is False
+    assert body["input"][-1]["content"][-1]["type"] == "input_image"
+    official = get_provider("openai:vision", cfg)
+    assert official.api_key == "official-test-key"
+    assert official.base_url == "https://api.openai.com/v1"
+
+
+@pytest.mark.parametrize("endpoint", ["", "http://localhost/v1", "https://user:pass@planner.example/v1",
+                                       "https://planner.example/v1?secret=1", "https://planner.example/v1/responses/"])
+def test_custom_responses_rejects_invalid_endpoints(endpoint):
+    with pytest.raises(ValueError):
+        get_provider("custom-responses:vision", Config(custom_responses_url=endpoint))

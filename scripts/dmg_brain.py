@@ -560,23 +560,29 @@ def macho_files(brain: Path) -> tuple[list[Path], list[Path]]:
     return libs, exes
 
 
-def brain_entitlements(adhoc: bool, out_dir: Path) -> Path:
+def brain_entitlements(has_team_id: bool, out_dir: Path) -> Path:
     """The brain's own entitlements. With a Developer ID every library shares
-    the team ID, so library validation stays on; an ad-hoc signature has no
-    team ID, so the ad-hoc build turns it off for the brain only."""
+    the team ID, so library validation stays on. Ad-hoc and local signatures
+    have no team ID, so turn it off for the brain only."""
     base = plistlib.loads((ROOT / "app/Resources/Brain.entitlements").read_bytes())
-    if adhoc:
+    if not has_team_id:
         base["com.apple.security.cs.disable-library-validation"] = True
     out_dir.mkdir(parents=True, exist_ok=True)
-    path = out_dir / ("Brain-adhoc.entitlements" if adhoc else "Brain.entitlements")
+    path = out_dir / ("Brain.entitlements" if has_team_id else "Brain-no-team.entitlements")
     path.write_bytes(plistlib.dumps(base))
     return path
 
 
-def codesign_args(identity: str | None, entitlements: Path | None = None) -> list[str]:
+def codesign_args(
+    identity: str | None, entitlements: Path | None = None, *, local_keychain: Path | None = None
+) -> list[str]:
     args = ["codesign", "--force", "--options", "runtime"]
     if identity:
-        args += ["--timestamp", "--sign", identity]
+        if local_keychain:
+            args += ["--keychain", str(local_keychain), "--timestamp=none"]
+        else:
+            args += ["--timestamp"]
+        args += ["--sign", identity]
     else:
         args += ["--sign", "-"]
     if entitlements:
@@ -584,25 +590,25 @@ def codesign_args(identity: str | None, entitlements: Path | None = None) -> lis
     return args
 
 
-def sign(app: Path, identity: str | None, work: Path) -> None:
+def sign(app: Path, identity: str | None, work: Path, *, local_keychain: Path | None = None) -> None:
+    if local_keychain and not identity:
+        raise ValueError("local signing requires an identity")
     brain = app / BRAIN_DIR
     libs, exes = macho_files(brain)
-    ents = brain_entitlements(identity is None, work)
+    ents = brain_entitlements(identity is not None and local_keychain is None, work)
     for chunk in range(0, len(libs), 64):
         subprocess.run(
-            codesign_args(identity) + [str(p) for p in libs[chunk : chunk + 64]],
+            codesign_args(identity, local_keychain=local_keychain) + [str(p) for p in libs[chunk : chunk + 64]],
             check=True,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
-    subprocess.run(codesign_args(identity, ents) + [str(p) for p in exes], check=True, stderr=subprocess.DEVNULL)
+    subprocess.run(codesign_args(identity, ents, local_keychain=local_keychain) + [str(p) for p in exes], check=True)
     app_ents = ROOT / "app/Resources/Freefall.entitlements"
-    subprocess.run(codesign_args(identity, app_ents) + [str(app)], check=True, stderr=subprocess.DEVNULL)
+    subprocess.run(codesign_args(identity, app_ents, local_keychain=local_keychain) + [str(app)], check=True)
     subprocess.run(["codesign", "--verify", "--strict", "--deep", str(app)], check=True)
-    log(
-        f"signed {len(libs)} libraries, {len(exes)} brain executables and the app "
-        f"({'Developer ID' if identity else 'ad-hoc'}, hardened runtime)"
-    )
+    kind = "fixed local identity" if local_keychain else "Developer ID" if identity else "ad-hoc"
+    log(f"signed {len(libs)} libraries, {len(exes)} brain executables and the app ({kind}, hardened runtime)")
 
 
 # ---------------------------------------------------------------- plan
@@ -629,6 +635,8 @@ def plan(env: dict[str, str]) -> dict:
     else:
         missing = ["FREEFALL_NOTARY_PROFILE (or FREEFALL_NOTARY_KEY, FREEFALL_NOTARY_KEY_ID, FREEFALL_NOTARY_ISSUER)"]
     if not identity:
+        if env.get("FREEFALL_LOCAL_SIGN") == "1":
+            return {"mode": "local", "identity": "", "notary": [], "why": "fixed local signature, no notarization"}
         return {
             "mode": "adhoc",
             "identity": "",
@@ -668,6 +676,7 @@ def main(argv: list[str] | None = None) -> int:
     g = sub.add_parser("sign")
     g.add_argument("--app", type=Path, required=True)
     g.add_argument("--identity", default="")
+    g.add_argument("--local-keychain", type=Path)
     g.add_argument("--work", type=Path, required=True)
     p = sub.add_parser("plan")
     p.add_argument("--field", choices=["mode", "identity", "notary", "why"])
@@ -683,7 +692,7 @@ def main(argv: list[str] | None = None) -> int:
     elif a.cmd == "stage":
         stage(a.app, a.cache)
     elif a.cmd == "sign":
-        sign(a.app, a.identity or None, a.work)
+        sign(a.app, a.identity or None, a.work, local_keychain=a.local_keychain)
     elif a.cmd == "lock":
         write_lock()
     elif a.cmd == "leaks":

@@ -248,6 +248,7 @@ def test_spoken_request_reaches_the_planner_and_the_fixture(lang, offline, whisp
         await c.wait(finished, 10)
         await c.settle()
         assert created["voice_local"] is True
+        assert c.of("input.audio.transcript") == [{"text": RECORDED[f"{lang}_open_type"]}]
         assert c.of("task.updated")[0]["title"] == RECORDED[f"{lang}_open_type"]
         assert c.of("task.updated")[0]["origin"] == "user"
         assert planner.calls[0]["messages"][1].content.startswith(f"Task: {RECORDED[f'{lang}_open_type']}")
@@ -317,6 +318,7 @@ def test_noise_starts_nothing_and_the_session_still_answers(name, offline, whisp
         await c.wait(lambda e: e["type"] == "error")
         await c.settle()
         assert c.of("error") == [{"code": "audio", "message": "No speech heard"}]
+        assert c.of("input.audio.transcript") == []
         assert planner.calls == [] and c.lines == [] and c.of("task.updated") == []
         mark = len(c.events)
         whisper.text = RECORDED["en_open_type"]

@@ -11,11 +11,12 @@
 # variables (names only below, values never printed):
 #
 #   FREEFALL_SIGN_ID          "Developer ID Application: Name (TEAMID)", in the login keychain
+#   FREEFALL_LOCAL_SIGN=1    stable local app signature, this Mac only, no notarization
 #   FREEFALL_NOTARY_PROFILE   notarytool keychain profile (xcrun notarytool store-credentials NAME)
 #     or FREEFALL_NOTARY_KEY + FREEFALL_NOTARY_KEY_ID + FREEFALL_NOTARY_ISSUER (App Store Connect API key)
 #
-# Without FREEFALL_SIGN_ID the app and DMG are ad-hoc signed and notarization is
-# skipped (said clearly at the end). With FREEFALL_SIGN_ID and only part of the
+# The default build uses an ad-hoc app signature and skips notarization.
+# With FREEFALL_SIGN_ID and only part of the
 # notary key set, the build stops. Output: dist/Freefall.dmg, dist/SHA256SUMS.
 # Intermediate files: build/dmg/ (FREEFALL_DMG_WORK to move it).
 set -eu
@@ -61,7 +62,7 @@ step "Release plan: $MODE ($WHY)"
 
 # ---------------------------------------------------------------- app
 step "Freefall.app (release build)"
-FREEFALL_CONFIG=release "$ROOT/app/scripts/bundle.sh"
+FREEFALL_CONFIG=release FREEFALL_LOCAL_SIGN=0 "$ROOT/app/scripts/bundle.sh"
 mkdir -p "$WORK" "$DIST"
 STAGE="$WORK/stage"
 rm -rf "$STAGE"
@@ -77,7 +78,15 @@ step "Bundled brain (pinned runtime and dependencies)"
 "$HOST_PY" "$HELPER" stage --app "$APP" --cache "$WORK/cache"
 
 step "Signature"
-"$HOST_PY" "$HELPER" sign --app "$APP" --identity "$IDENTITY" --work "$WORK"
+if [ "$MODE" = local ]; then
+  (
+    . "$ROOT/app/scripts/local-signing.sh"
+    prepare_local_signing "$ROOT/app/scripts"
+    "$HOST_PY" "$HELPER" sign --app "$APP" --identity "$SIGN_ID" --local-keychain "$SIGN_KC" --work "$WORK"
+  )
+else
+  "$HOST_PY" "$HELPER" sign --app "$APP" --identity "$IDENTITY" --work "$WORK"
+fi
 
 # Every build, not only with --check: a DMG never ships with this machine's paths.
 step "Leak check"
@@ -132,6 +141,7 @@ step "Built $DMG ($SIZE) in $((END - START)) s"
 cat "$DIST/SHA256SUMS"
 case "$MODE" in
   notarize) echo "    Developer ID signed, notarized and stapled (app and DMG)." ;;
+  local) echo "    App signed with the fixed local identity for this Mac." ;;
   signed)
     echo "    Developer ID signed. NOTARIZATION SKIPPED: $WHY."
     echo "    Gatekeeper will block it on other Macs until it is notarized." ;;

@@ -24,6 +24,7 @@ from urllib.parse import urlsplit
 # vendor -> env var names tried in order
 DEFAULT_KEY_ENVS: dict[str, list[str]] = {
     "openai": ["OPENAI_API_KEY"],
+    "custom-responses": ["FREEFALL_CUSTOM_RESPONSES_API_KEY"],
     "anthropic": ["ANTHROPIC_API_KEY", "CLAUDE_API_KEY"],
     "gemini": ["GEMINI_API_KEY", "GOOGLE_API_KEY"],
     "openrouter": ["OPENROUTER_API_KEY"],
@@ -74,6 +75,7 @@ CONFIG_PATHS = [
 CWD_CONFIG_UNTRUSTED = frozenset(
     {
         "base_urls",
+        "custom_responses_url",
         "keys",
         "key_envs",
         "decider",
@@ -173,6 +175,7 @@ class Config:
     provider: str = "openrouter:google/gemini-3.1-flash-lite"
     decider: str = "openai:gpt-6-luna"
     dry_run: bool = True
+    custom_responses_url: str = ""
 
     # capture
     max_edge: int = 1280

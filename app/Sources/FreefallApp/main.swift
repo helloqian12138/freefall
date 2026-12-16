@@ -86,7 +86,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             state: state, openSettings: { [weak self] in self?.show("settings") }, openHistory: { [weak self] in self?.show("history") }))
 
         state.overlay.model.visible = state.showBuddy
-        state.overlay.model.followPointer = state.followCursor
+        state.overlay.docked = true
+        state.overlay.model.onCompose = { [weak self] in
+            guard let self else { return }
+            if self.state.onboarded {
+                NSApp.activate(ignoringOtherApps: true)
+                self.popover.performClose(nil)
+                self.showCommandPanel(atTop: true)
+            } else {
+                self.show("onboarding")
+            }
+        }
+        state.overlay.model.onToggleMicrophone = { [weak self] in self?.state.toggleHandsFree() }
         state.overlay.show()
         indicatorObserver = state.$status.combineLatest(state.$live, state.$captureMode, state.$privateApp)
             .combineLatest(state.$label, state.$listening)
@@ -151,9 +162,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                                        screen: screen?.frame, notch: notch)
     }
 
-    func showCommandPanel() {
+    func showCommandPanel(atTop: Bool = false) {
         popover.performClose(nil)
         if let p = commandPanel {
+            if atTop { positionCommandPanelAtTop(p) }
             p.makeKeyAndOrderFront(nil)
             return
         }
@@ -173,11 +185,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         if let screen = NSScreen.main {
             p.setFrameOrigin(CommandBox.floatingOrigin(size: p.frame.size, visibleFrame: screen.visibleFrame))
         }
+        if atTop { positionCommandPanelAtTop(p) }
         commandPanel = p
         p.makeKeyAndOrderFront(nil)
     }
 
-    /// Talk (hold), open the command box, and the optional extra stop
+    private func positionCommandPanelAtTop(_ panel: NSPanel) {
+        guard let screen = NSScreen.screens.first else { return }
+        let visible = screen.visibleFrame
+        panel.setFrameOrigin(NSPoint(x: visible.midX - panel.frame.width / 2,
+                                    y: max(visible.minY, visible.maxY - 155 - panel.frame.height)))
+    }
+
+    /// Toggle the microphone, open the command box, and the optional extra stop
     /// shortcut, from Settings. Esc twice is separate (the input tap) and always on.
     func registerShortcuts() {
         hotkey = nil
@@ -187,8 +207,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         let talk = state.companion.talk
         refreshIndicator()  // the tooltip names the chosen talk shortcut
         let h = Hotkey(id: 1, keyCode: UInt32(talk.keyCode), modifiers: talk.carbonModifiers,
-                       down: { [weak self] in self?.state.startListening() },
-                       up: { [weak self] in self?.state.stopListening() })
+                       down: { [weak self] in self?.state.toggleHandsFree() },
+                       up: {})
         if h.registered { hotkey = h } else { taken.append(talk.display) }
         if let stop = state.companion.stop {
             let s = Hotkey(id: 2, keyCode: UInt32(stop.keyCode), modifiers: stop.carbonModifiers,
@@ -234,13 +254,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             item.length = NSStatusItem.variableLength
             b.imagePosition = .imageLeading
             b.title = " " + state.menuBarTitle
-            b.toolTip = "\(state.sendingText). Hold \(state.companion.talk.display) to talk."
+            b.toolTip = "\(state.sendingText). Press \(state.companion.talk.display) to toggle the microphone."
             b.setAccessibilityLabel("Freefall\(word). \(state.sendingText)")
         } else {
             item.length = NSStatusItem.squareLength
             b.title = ""
             b.imagePosition = .imageOnly
-            b.toolTip = "Freefall: hold \(state.companion.talk.display) to talk. Not sending anything."
+            b.toolTip = "Freefall: press \(state.companion.talk.display) to toggle the microphone. Not sending anything."
             b.setAccessibilityLabel("Freefall\(word)")
         }
     }
@@ -380,7 +400,7 @@ enum StatusIcon {
     }
 }
 
-/// Global hotkey with press and release (push to talk), via Carbon.
+/// Global hotkey with press and release, via Carbon.
 final class Hotkey {
     var ref: EventHotKeyRef?
     var handler: EventHandlerRef?
@@ -389,6 +409,7 @@ final class Hotkey {
     let up: () -> Void
     /// False when another app already registered the same shortcut.
     private(set) var registered = false
+    private var pressed = false
 
     init(id: UInt32, keyCode: UInt32, modifiers: UInt32, down: @escaping () -> Void, up: @escaping () -> Void) {
         self.id = id
@@ -405,7 +426,11 @@ final class Hotkey {
                               MemoryLayout<EventHotKeyID>.size, nil, &hid)
             // Each shortcut has its own handler: pass the others' events on.
             guard hid.id == hk.id else { return OSStatus(eventNotHandledErr) }
-            if GetEventKind(event) == UInt32(kEventHotKeyPressed) { hk.down() } else { hk.up() }
+            let down = GetEventKind(event) == UInt32(kEventHotKeyPressed)
+            if down != hk.pressed {
+                hk.pressed = down
+                if down { hk.down() } else { hk.up() }
+            }
             return noErr
         }, 2, &types, me, &handler)
         let status = RegisterEventHotKey(keyCode, modifiers, EventHotKeyID(signature: OSType(0x4646_4C4C), id: id),
