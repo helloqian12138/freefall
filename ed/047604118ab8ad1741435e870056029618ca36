@@ -1,0 +1,38 @@
+app/Sources/FreefallClient/UI/BuddyModel.swift
+  s_4022edecb2e213::t_ce6a3c4c35f7c3 101
+app/Sources/FreefallApp/AppState.swift
+  s_4022edecb2e213::t_ce55ae47b1f8da 173-175,177-179,398-402,437
+  s_4022edecb2e213::t_d11be4c189b98e 176
+app/Sources/FreefallClient/UI/Overlay.swift
+  s_4022edecb2e213::t_ce6a3c4c35f7c3 55-59,69,76,85-88
+app/Sources/FreefallClient/UI/BuddyViews.swift
+  s_4022edecb2e213::t_d11be4c189b98e 120,184-186
+  s_4022edecb2e213::t_4001f9200ea78c 1,4-34,38-62,64-67,69-74,97,114,127,129-130,136,143-144,150,154,160,175-176,178-182,187,189-190,195-196
+  s_4022edecb2e213::t_ce6a3c4c35f7c3 35-37,63,68
+app/Tests/FreefallAppTests/PointerAppearanceTests.swift
+  s_4022edecb2e213::t_d11be4c189b98e 1-27
+app/Sources/FreefallApp/SettingsView.swift
+  s_4022edecb2e213::t_ce55ae47b1f8da 1,90,125-153,157-158
+  s_4022edecb2e213::t_98263b881120d1 154-156
+  s_4022edecb2e213::t_e1bd67eb9dca6f 159
+app/Sources/FreefallClient/UI/Theme.swift
+  s_4022edecb2e213::t_ce6a3c4c35f7c3 95
+README.md
+  s_4022edecb2e213::t_40b65e5f3c077f 230-231
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ed047604118ab8ad1741435e870056029618ca36",
+  "prompts": {},
+  "sessions": {
+    "s_4022edecb2e213": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27cc4-8132-7781-8d1c-da1079dbce52",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "helloqian12138 <johnhello12138@163.com>"
+    }
+  }
+}
